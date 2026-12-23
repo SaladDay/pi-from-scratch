@@ -4,12 +4,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { stream, buildAssistantMessage, buildToolResultMessage, contextToOpenAIMessages, type Model } from '../src/llm.js'
 
 // mock fetch，用 JSON.stringify 构造 SSE 数据（避免手写转义）
-function mockSSE(chunks: object[]): ReadableStream<Uint8Array> {
+function mockSSE(chunks: object[], space = ' '): ReadableStream<Uint8Array> {
   const enc = new TextEncoder()
   return new ReadableStream({
     start(ctrl) {
-      for (const chunk of chunks) ctrl.enqueue(enc.encode(`data: ${JSON.stringify(chunk)}\n\n`))
-      ctrl.enqueue(enc.encode('data: [DONE]\n\n'))
+      for (const chunk of chunks) ctrl.enqueue(enc.encode(`data:${space}${JSON.stringify(chunk)}\n\n`))
+      ctrl.enqueue(enc.encode(`data:${space}[DONE]\n\n`))
       ctrl.close()
     },
   })
@@ -35,6 +35,24 @@ describe('stream', () => {
 
     expect(events.filter(e => e.type === 'text_delta').map(e => e.delta).join('')).toBe('Hello world')
     expect(events.at(-1)).toEqual({ type: 'done', stopReason: 'end_turn' })
+  })
+
+  it('解析 data: 后没有空格的 SSE 响应', async () => {
+    ;(globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      body: mockSSE([
+        { choices: [{ delta: { content: 'Hello' }, finish_reason: null }] },
+        { choices: [{ delta: {}, finish_reason: 'length' }] },
+      ], ''),
+    })
+
+    const events = []
+    for await (const e of stream(baseModel, { messages: [] })) events.push(e)
+
+    expect(events).toEqual([
+      { type: 'text_delta', delta: 'Hello' },
+      { type: 'done', stopReason: 'max_tokens' },
+    ])
   })
 
   it('解析 tool_use 响应', async () => {

@@ -217,8 +217,8 @@ export async function* stream(
       while ((nl = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, nl).trim()
         buf = buf.slice(nl + 1)
-        if (!line.startsWith('data: ')) continue
-        const data = line.slice(6)
+        if (!line.startsWith('data:')) continue
+        const data = line.slice(5).trimStart()
         if (data === '[DONE]') continue
 
         const result = handleSSELine(data, toolCallBuffers)
